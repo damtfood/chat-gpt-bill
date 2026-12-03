@@ -8,6 +8,7 @@ import '../../features/auth/presentation/setup_page.dart';
 import '../../features/auth/presentation/splash_page.dart';
 import '../../features/dashboard/presentation/dashboard_page.dart';
 import '../../features/settings/presentation/settings_page.dart';
+import '../../features/workspace/presentation/workspace_page.dart';
 import '../security/permissions.dart';
 import 'app_shell.dart';
 
@@ -17,6 +18,25 @@ const _publicRoutes = {'/splash', '/login', '/setup'};
 const Map<String, String> _routePermissions = {
   '/dashboard': Perm.dashboardView,
   '/settings': Perm.settingsManage,
+};
+
+const Map<String, String> _workspacePermissions = {
+  'pos': Perm.salesCreate,
+  'sales': Perm.salesCreate,
+  'returns': Perm.salesRefund,
+  'products': Perm.productsManage,
+  'inventory': Perm.inventoryManage,
+  'customers': Perm.customersManage,
+  'suppliers': Perm.suppliersManage,
+  'purchases': Perm.purchasesManage,
+  'purchase-returns': Perm.purchasesManage,
+  'supplier-payments': Perm.accountsView,
+  'collections': Perm.accountsView,
+  'expenses': Perm.accountsView,
+  'accounts': Perm.accountsView,
+  'reports': Perm.reportsView,
+  'staff': Perm.usersManage,
+  'backup': Perm.backupManage,
 };
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -40,7 +60,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           return location == '/login' ? null : '/login';
         case AuthStatus.loggedIn:
           if (_publicRoutes.contains(location)) return '/dashboard';
-          final needed = _routePermissions[location];
+          final module = state.pathParameters['module'];
+          final needed = _routePermissions[location] ??
+              (module == null ? null : _workspacePermissions[module]);
           if (needed != null && !(auth.user?.can(needed) ?? false)) {
             return '/dashboard';
           }
@@ -59,6 +81,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/dashboard',
             builder: (_, __) => const DashboardPage(),
           ),
+          GoRoute(path: '/workspace/:module', builder: (_, state) => WorkspacePage(module: state.pathParameters['module']!)),
           GoRoute(
             path: '/settings',
             builder: (_, __) => const SettingsPage(),

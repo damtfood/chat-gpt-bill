@@ -18,7 +18,7 @@ if errorlevel 1 goto :failed
 
 if not exist windows\CMakeLists.txt (
   echo Creating Windows desktop platform files...
-  flutter create --platforms=windows --project-name universal_billing .
+  flutter create --platforms=windows,android,web --project-name universal_billing .
   if errorlevel 1 goto :failed
 )
 

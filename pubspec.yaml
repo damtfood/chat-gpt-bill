@@ -1,7 +1,7 @@
 name: universal_billing
 description: Offline-first Universal Billing & Inventory Management Software.
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ^3.5.0
@@ -16,6 +16,10 @@ dependencies:
   path_provider: ^2.1.5
   path: ^1.9.0
   crypto: ^3.0.6
+  mobile_scanner: ^6.0.2
+  pdf: ^3.11.1
+  printing: ^5.13.4
+  file_picker: ^8.1.7
 
 dev_dependencies:
   flutter_test:

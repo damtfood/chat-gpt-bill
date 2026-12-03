@@ -1,125 +1,56 @@
-# Universal Billing & Inventory Management — Phase 1 (Foundation)
+# Universal Billing — Offline POS & Inventory
 
-Offline-first POS foundation built with Flutter, Riverpod, GoRouter and
-SQLite (Drift). Nothing is sent to the internet; all data stays on the device.
+Flutter application source for an offline-first billing system. Windows is the primary release target; Android is supported for mobile use and camera barcode scanning. A web build is retained as an experimental target and needs Drift WASM runtime assets.
 
-## Status
+## Premium interface
 
-Phase 1 source is complete but **not yet compiled or analysed**. The build
-environment used to write it could not download the Flutter SDK or pub.dev
-packages. Run the steps below on your PC; Phase 1 is only "done" when
-`flutter analyze` and `flutter test` are clean there.
+The UI uses a premium evergreen/emerald design system with grouped navigation, responsive dashboard cards, quick actions, refined form controls, branded authentication screens and light/dark themes. See `docs/PREMIUM_UI_DESIGN.md` for the visual QA checklist.
 
-What was verified without Flutter: every file parses, and the password-hashing
-code passes standard PBKDF2-HMAC-SHA256 test vectors on the real `crypto`
-package.
+## Implemented source modules
 
-## What Phase 1 contains
+- First-run owner setup, local password login, role/permission foundation, login lockout, audit records and business settings.
+- Product catalogue with SKU/code, primary barcode, price, cost, GST rate, unit, stock and reorder level; create, edit and delete controls.
+- USB/Bluetooth HID barcode input on desktop; Android camera scanning through `mobile_scanner`; repeat scans increase cart quantity.
+- POS checkout with customer lookup/create, cash/UPI/card/bank payment selection, partial payment and outstanding due.
+- Transactional sales repository: invoice, invoice lines, payment allocations, stock movements and basic double-entry ledger postings are committed together.
+- Sales history, invoice detail view and 80mm print layout through the operating system print dialog.
+- Purchase receiving for one product line per entry; stock and supplier payable ledger are updated. Purchase returns and supplier payment entries are also recorded.
+- Sales returns and purchase returns with original transaction/product validation, return-quantity caps, stock movement and ledger entries.
+- Inventory stock adjustment with reason and stock movement history.
+- Customer and supplier master records; expense entry and ledger postings.
+- Customer due collection and supplier payment screens; collection status and ledger postings update when payment is received.
+- Basic sales, GST, expenses, low-stock and payment reports.
+- Local timestamped SQLite backup copy for Windows/Android.
+- GitHub Actions workflows for Windows installer and Android APK; Inno Setup installer, SHA-256 checksums and optional Authenticode signing.
 
-| Area | Details |
-| --- | --- |
-| Database | Drift/SQLite, schema v1: roles, permissions, role_permissions, users, business_settings, audit_logs, login_attempts. Foreign keys on, indexes, unique constraints, transactional writes, seeded system roles (Admin, Manager, Cashier, Staff) |
-| Persistence | SQLite file in the app-support folder (Windows/Android); WebAssembly SQLite stored in the browser (web) |
-| Auth | First-run owner setup, username/password sign-in, salted PBKDF2 hashes, lockout after 5 failures in 10 minutes, login history, permission-checked routes |
-| Navigation | GoRouter with auth/permission redirects, sidebar on desktop, drawer on phones, Ctrl+1/Ctrl+2 shortcuts |
-| Dashboard | Live figures from the database (active users, sign-ins, failed sign-ins, recorded actions), recent activity, business-details checklist. Sales/stock/finance figures arrive with their tables in Phases 2-4 |
-| Settings | Business profile, GSTIN (format-validated), invoice prefix and next number, financial year, decimals, default GST/unit/payment, thermal width, invoice template, negative-stock control, English/Tamil, light/dark/system theme. Every change is audit-logged |
+## Important limits — verify before real commercial use
 
-Not in Phase 1 (planned): business logo upload (Phase 3, with invoices), user
-management screens (Phase 6), backup/restore (Phase 6).
+This is a developed source baseline, not a certified production release. The authoring runtime did not contain Flutter/Dart, so the project has **not** been compiled, analysed or tested here. Run the GitHub workflows and fix any SDK/package/compiler issues before using it with live business data.
 
-## Set up and run
+Not yet complete: full multi-line purchase editor; fully reconciled customer/supplier party ledgers and settlement allocation; complete accounting statements (trial balance, P&L and balance sheet with reviewed chart of accounts); full GST statutory reconciliation/export validation; multi-warehouse transfers; label printing and cash-drawer/customer-display hardware; invoice cancellation/reversal approval flow; editable custom role permissions; CSV/XLSX export; multi-branch; and signed installer distribution. The 80mm print layout uses the OS print dialog and must be tested with the exact printer/driver. Android camera permission is added by the Android GitHub workflow.
 
-Prerequisites: Flutter 3.24 or newer.
+No software can guarantee that Microsoft Defender or Chrome will never warn. Unsigned builds may show SmartScreen warnings. Use a legitimate code-signing certificate, sign both app and installer, timestamp signatures and submit false positives to the relevant vendor. Do not disable antivirus or browser protections.
 
-```bash
-# 1. In this folder, add the platform runners (keeps lib/ and pubspec.yaml)
-flutter create --platforms=windows,android,web --project-name universal_billing .
-#    flutter create adds test/widget_test.dart, which does not apply here:
-rm test/widget_test.dart            # Windows: del test\widget_test.dart
+## Build on Windows
 
-# 2. Dependencies and generated database code
-flutter pub get
-dart run build_runner build --delete-conflicting-outputs
-
-# 3. Check
-flutter analyze
-flutter test
-
-# 4. Run
-flutter run -d windows
-flutter run -d <android-device-id>
-flutter run -d chrome          # needs the two web files below
-```
-
-### Web only: two extra files
-
-Drift's web database needs `sqlite3.wasm` and `drift_worker.js` inside `web/`.
-Download them from the releases pages linked in the Drift documentation
-(https://drift.simonbinder.eu/platforms/web/) and place them in `web/`.
-
-### Tests need SQLite on the host
-
-`flutter test` runs against a real SQLite library.
-
-- Linux/WSL: `sudo apt install libsqlite3-dev`
-- Windows: download `sqlite3.dll` from sqlite.org and place it next to the
-  project root (or on PATH)
-- macOS: preinstalled
-
-## Where data lives
-
-- Windows: `%APPDATA%\<company>\universal_billing\universal_billing\billing.sqlite`
-  (inside the app-support directory returned by `path_provider`)
-- Android: the app's private storage
-- Web: browser storage for the site origin
-
-## Folder structure
-
-```
-lib/
-  main.dart, app.dart
-  core/
-    database/   tables, AppDatabase, connections (native/web), audit service
-    security/   password hasher, permission catalogue and role grants
-    router/     GoRouter config, app shell
-    l10n/       English/Tamil strings
-    theme/ widgets/ format/
-  features/
-    auth/       repository, controller, login/setup/splash pages
-    dashboard/  repository, page
-    settings/   repository, page
-test/           hashing, schema/seed, auth, settings, dashboard, persistence
-```
-
-New phases add folders under `lib/features/` and new tables to
-`lib/core/database/tables.dart` with a `schemaVersion` bump and migration step.
-
-## Notes for later phases
-
-- Hashing uses 25,000 PBKDF2 iterations (~0.1 s on desktop). The count is stored
-  in each hash, so it can be raised without locking anyone out.
-- `next_invoice_number` can currently be edited freely. Phase 3 will restrict it
-  so it can never fall below the last issued invoice number.
-- Phase 6 adds an automatic backup before every schema migration.
-
-## Windows installer and GitHub Actions
-
-This repository includes `.github/workflows/windows-release.yml` and an Inno Setup
-installer definition. Push the project to GitHub, then run the **Build Windows Installer**
-workflow from the Actions tab. It runs dependency resolution, Drift code generation,
-`flutter analyze`, tests, builds the Windows release and packages all runtime files into
-`dist/Universal-Billing-Setup-x64.exe`.
-
-You can also build locally on Windows with Flutter and Inno Setup 6 installed:
+Prerequisites: Flutter stable (Dart 3.5+), Windows 10/11, Visual Studio 2022 with **Desktop development with C++**, Git, and Inno Setup 6 for the installer.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\build_windows_installer.ps1
+flutter config --enable-windows-desktop
+flutter create --platforms=windows,android,web --project-name universal_billing .
+flutter pub get
+dart run build_runner build --delete-conflicting-outputs
+flutter analyze
+flutter test
+flutter build windows --release
 ```
 
-The installer uses a per-user installation location and intentionally leaves the user's
-AppData database and backups intact when the application is uninstalled.
+Run `BUILD_WINDOWS_EXE.bat` for the local build flow. Push to GitHub and run **Actions → Build Windows Installer** to get the setup EXE artifact. The Android workflow creates an APK artifact. Web requires `sqlite3.wasm` and `drift_worker.js` in `web/` as documented at https://drift.simonbinder.eu/platforms/web/.
 
-Read [SECURITY_AND_SMARTSCREEN.md](SECURITY_AND_SMARTSCREEN.md) for legitimate signing,
-release and false-positive handling. No workflow can guarantee that Defender, SmartScreen
-or Chrome will never warn; do not disable or bypass those protections.
+## Data storage
+
+Native builds use SQLite under the OS application-support directory: `universal_billing/billing.sqlite`. Use the in-app Backup screen to create a timestamped copy. Keep backups on a separate USB drive. The Restore button validates required tables, replaces the database contents transactionally and checks foreign keys. Use a backup created by the same application version; keep a second copy outside the PC.
+
+## Scanner behaviour
+
+Desktop scanners must operate in USB/Bluetooth HID keyboard mode and send Enter after the barcode. Android uses the device camera. Barcode lookup supports the product's primary barcode, SKU/code and the alternate `product_barcodes` table (alternate barcode assignment UI remains to be added).

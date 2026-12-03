@@ -26,6 +26,6 @@ Unsigned new applications may still show reputation warnings until trust/reputat
 ## GitHub Actions setup
 
 - Push this project to a GitHub repository.
-- Open Actions and run `Build Windows Installer`, or push a tag such as `v0.1.0`.
+- Open Actions and run `Build Windows Installer`, or push a tag such as `v0.2.0`.
 - Download the `Universal-Billing-Windows-Installer` artifact from the workflow run.
 - For a version tag, the workflow also attaches the installer and checksum to a GitHub Release.

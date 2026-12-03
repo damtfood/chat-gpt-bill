@@ -37,15 +37,13 @@ class AuthScaffold extends ConsumerWidget {
             children: [
               Container(
                 width: double.infinity,
-                color: AppColors.peacockDeep,
+                decoration: const BoxDecoration(gradient: LinearGradient(colors: [AppColors.peacockDeep, AppColors.emeraldDark], begin: Alignment.topLeft, end: Alignment.bottomRight)),
                 padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
+                child: Row(children: [
+                  Container(width: 40, height: 40, decoration: BoxDecoration(color: Colors.white.withAlpha(22), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.storefront_rounded, color: Colors.white)),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w800))),
+                ]),
               ),
               Expanded(child: form),
             ],
@@ -60,13 +58,13 @@ class AuthScaffold extends ConsumerWidget {
           Expanded(
             flex: 5,
             child: Container(
-              color: AppColors.peacockDeep,
+              decoration: const BoxDecoration(gradient: LinearGradient(colors: [AppColors.peacockDeep, AppColors.emeraldDark, Color(0xFF0A7966)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
               padding: const EdgeInsets.all(56),
               alignment: Alignment.bottomLeft,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Container(width: 4, height: 120, color: AppColors.saffron),
+                  Container(width: 4, height: 120, decoration: BoxDecoration(color: AppColors.saffron, borderRadius: BorderRadius.circular(8))),
                   const SizedBox(width: 20),
                   Expanded(
                     child: Column(
