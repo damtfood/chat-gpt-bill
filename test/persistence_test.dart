@@ -16,7 +16,6 @@ void main() {
   late File file;
 
   setUp(() {
-    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     dir = Directory.systemTemp.createTempSync('billing_persist_');
     file = File(p.join(dir.path, 'billing.sqlite'));
   });

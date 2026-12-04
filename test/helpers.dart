@@ -1,4 +1,3 @@
-import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:universal_billing/core/database/app_database.dart';
 import 'package:universal_billing/core/database/audit_service.dart';
@@ -6,7 +5,6 @@ import 'package:universal_billing/core/security/password_hasher.dart';
 import 'package:universal_billing/features/auth/data/auth_repository.dart';
 
 AppDatabase newMemoryDb() {
-  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   return AppDatabase(NativeDatabase.memory());
 }
 
