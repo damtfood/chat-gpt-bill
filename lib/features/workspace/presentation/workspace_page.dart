@@ -78,7 +78,7 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
     return _records();
   }
 
-  Future<List<Map<String, Object?>>> _query(String sql, [List<drift.Variable<dynamic>> vars = const []]) async {
+  Future<List<Map<String, Object?>>> _query(String sql, [List<drift.Variable<Object>> vars = const []]) async {
     final db = ref.read(appDatabaseProvider);
     final rows = await db.customSelect(sql, variables: vars).get();
     return rows.map((r) => r.data).toList();
@@ -206,7 +206,6 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
     const Divider(), Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [const Text('TOTAL',style: TextStyle(fontSize: 18,fontWeight: FontWeight.bold)), Text('₹${_cartTotalWithTax.toStringAsFixed(2)}',style: const TextStyle(fontSize: 22,fontWeight: FontWeight.bold))]),
     const SizedBox(height: 12), FilledButton.icon(onPressed: _cart.isEmpty || _busy ? null : _checkout, icon: const Icon(Icons.point_of_sale), label: const Text('Complete Cash Sale')),
   ]);
-  double get _total => _cart.fold(0, (s,p) => s + (p['qty'] as num)*(p['price'] as num));
   double get _cartTotalWithTax => _cart.fold(0, (s,p) { final base=(p['qty'] as num)*(p['price'] as num); final rate=(p['gst_rate'] as num?)?.toDouble() ?? 0; return s+base+(base*rate/100); });
   Future<void> _scanButton() => _scan(_barcode.text);
 
@@ -246,7 +245,7 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
           ListTile(title: const Text('Invoice total'), trailing: Text('₹${_cartTotalWithTax.toStringAsFixed(2)}')),
           TextField(controller: customerName, decoration: const InputDecoration(labelText:'Customer name (optional)')),
           TextField(controller: customerMobile, keyboardType:TextInputType.phone, decoration: const InputDecoration(labelText:'Customer mobile (optional)')),
-          DropdownButtonFormField<String>(value: paymentMethod, decoration: const InputDecoration(labelText: 'Payment method'), items: const [
+          DropdownButtonFormField<String>(initialValue: paymentMethod, decoration: const InputDecoration(labelText: 'Payment method'), items: const [
             DropdownMenuItem(value:'CASH',child:Text('Cash')),
             DropdownMenuItem(value:'UPI',child:Text('UPI')),
             DropdownMenuItem(value:'CARD',child:Text('Card')),
@@ -321,7 +320,7 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
       title:Text('Collect ${invoice['invoice_no']} due'),content:Column(mainAxisSize:MainAxisSize.min,children:[
         Text('Outstanding: ₹${balance.toStringAsFixed(2)}'),
         TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount received')),
-        DropdownButtonFormField<String>(value:method,decoration:const InputDecoration(labelText:'Payment method'),items:const [DropdownMenuItem(value:'CASH',child:Text('Cash')),DropdownMenuItem(value:'UPI',child:Text('UPI')),DropdownMenuItem(value:'CARD',child:Text('Card')),DropdownMenuItem(value:'BANK',child:Text('Bank Transfer'))],onChanged:(v)=>setDialog(()=>method=v??'CASH')),
+        DropdownButtonFormField<String>(initialValue: method,decoration:const InputDecoration(labelText:'Payment method'),items:const [DropdownMenuItem(value:'CASH',child:Text('Cash')),DropdownMenuItem(value:'UPI',child:Text('UPI')),DropdownMenuItem(value:'CARD',child:Text('Card')),DropdownMenuItem(value:'BANK',child:Text('Bank Transfer'))],onChanged:(v)=>setDialog(()=>method=v??'CASH')),
       ]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Save Payment'))],
     )));
     if(ok==true){try{
@@ -342,7 +341,7 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
   }
 
   Future<void> _showInvoice(Map<String,Object?> invoice) async {
-    final items=await _query('SELECT product_name,qty,unit_price,tax_rate,line_total FROM invoice_items WHERE invoice_id=?',[drift.Variable(invoice['id'])]);
+    final items=await _query('SELECT product_name,qty,unit_price,tax_rate,line_total FROM invoice_items WHERE invoice_id=?',[drift.Variable<Object>(invoice['id'] as Object)]);
     if(!mounted)return;
     await showDialog<void>(context:context,builder:(c)=>AlertDialog(
       title:Text('Invoice ${invoice['invoice_no']}'),
@@ -539,7 +538,7 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
       title:const Text('Supplier Payment'),content:Column(mainAxisSize:MainAxisSize.min,children:[
         TextField(controller:name,decoration:const InputDecoration(labelText:'Supplier name')),
         TextField(controller:amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Amount paid')),
-        DropdownButtonFormField<String>(value:method,decoration:const InputDecoration(labelText:'Payment method'),items:const [DropdownMenuItem(value:'CASH',child:Text('Cash')),DropdownMenuItem(value:'UPI',child:Text('UPI')),DropdownMenuItem(value:'BANK',child:Text('Bank'))],onChanged:(v)=>setDialog(()=>method=v??'CASH')),
+        DropdownButtonFormField<String>(initialValue: method,decoration:const InputDecoration(labelText:'Payment method'),items:const [DropdownMenuItem(value:'CASH',child:Text('Cash')),DropdownMenuItem(value:'UPI',child:Text('UPI')),DropdownMenuItem(value:'BANK',child:Text('Bank'))],onChanged:(v)=>setDialog(()=>method=v??'CASH')),
         TextField(controller:note,decoration:const InputDecoration(labelText:'Note / reference')),
       ]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Save Payment'))],
     )));

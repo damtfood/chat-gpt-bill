@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:universal_billing/core/database/app_database.dart';
 import 'package:universal_billing/core/database/audit_service.dart';
-import 'package:universal_billing/features/auth/data/auth_repository.dart';
 import 'package:universal_billing/features/settings/data/settings_repository.dart';
 
 import 'helpers.dart';
