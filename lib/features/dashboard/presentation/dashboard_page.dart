@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/format/date_format.dart';
@@ -121,7 +120,7 @@ class _Figures extends ConsumerWidget {
     ];
     return LayoutBuilder(builder: (context, box) {
       final columns = box.maxWidth >= 1050 ? 4 : box.maxWidth >= 560 ? 2 : 1;
-      final gap = 13.0;
+      const gap = 13.0;
       final width = (box.maxWidth - gap * (columns - 1)) / columns;
       return Wrap(spacing: gap, runSpacing: gap, children: [for (final item in items) SizedBox(width: width, child: _MetricCard(label: item.$1, value: item.$2, icon: item.$3, accent: item.$4))]);
     });
@@ -157,7 +156,7 @@ class _QuickActions extends StatelessWidget {
     ];
     return LayoutBuilder(builder: (context, box) {
       final columns = box.maxWidth > 850 ? 4 : box.maxWidth > 520 ? 2 : 1;
-      final gap = 12.0;
+      const gap = 12.0;
       final width = (box.maxWidth - gap * (columns - 1)) / columns;
       return Wrap(spacing: gap, runSpacing: gap, children: [
         for (final action in actions)
