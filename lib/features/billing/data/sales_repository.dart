@@ -93,14 +93,20 @@ class SalesRepository {
       }
       // Basic double-entry posting: debit the received amount and receivable balance;
       // credit sales and GST liability. These entries remain traceable to invoice.
-      if (paid > 0) await db.customStatement('INSERT INTO ledger_entries(account_name,debit,credit,reference_type,reference_id,narration) VALUES(?,?,?,?,?,?)',
+      if (paid > 0) {
+        await db.customStatement('INSERT INTO ledger_entries(account_name,debit,credit,reference_type,reference_id,narration) VALUES(?,?,?,?,?,?)',
         ['Cash/Bank', paid, 0, 'SALE', invoiceId, 'Payment received for $invoiceNo']);
-      if (total - paid > 0.009) await db.customStatement('INSERT INTO ledger_entries(account_name,debit,credit,reference_type,reference_id,narration) VALUES(?,?,?,?,?,?)',
+      }
+      if (total - paid > 0.009) {
+        await db.customStatement('INSERT INTO ledger_entries(account_name,debit,credit,reference_type,reference_id,narration) VALUES(?,?,?,?,?,?)',
         ['Customer Receivable', total - paid, 0, 'SALE', invoiceId, 'Outstanding for $invoiceNo']);
+      }
       await db.customStatement('INSERT INTO ledger_entries(account_name,debit,credit,reference_type,reference_id,narration) VALUES(?,?,?,?,?,?)',
         ['Sales Revenue', 0, subtotal - billDiscount, 'SALE', invoiceId, 'Sales for $invoiceNo']);
-      if (tax > 0) await db.customStatement('INSERT INTO ledger_entries(account_name,debit,credit,reference_type,reference_id,narration) VALUES(?,?,?,?,?,?)',
+      if (tax > 0) {
+        await db.customStatement('INSERT INTO ledger_entries(account_name,debit,credit,reference_type,reference_id,narration) VALUES(?,?,?,?,?,?)',
         ['GST Payable', 0, tax, 'SALE', invoiceId, 'GST for $invoiceNo']);
+      }
       return SaleResult(invoiceId: invoiceId, invoiceNumber: invoiceNo,
         subtotal: subtotal, tax: tax, total: total, paid: paid,
         balance: TaxCalculator.money(total - paid));
