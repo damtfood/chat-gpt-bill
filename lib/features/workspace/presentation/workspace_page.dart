@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' as drift;
 import 'package:flutter/foundation.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -6,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/database_provider.dart';
 import '../../../core/platform/backup_service.dart';
+import '../../../core/security/permissions.dart';
 import '../../auth/data/auth_providers.dart';
 import '../../billing/data/sales_repository.dart';
 import '../../billing/printing/invoice_print_service.dart';
@@ -21,6 +24,10 @@ class WorkspacePage extends ConsumerStatefulWidget {
 class _WorkspacePageState extends ConsumerState<WorkspacePage> {
   final _search = TextEditingController();
   final _barcode = TextEditingController();
+  final _barcodeFocus = FocusNode();
+  Timer? _scanTimer;
+  Timer? _focusTimer;
+  DateTime? _typingStart;
   final List<Map<String, Object?>> _cart = [];
   bool _busy = false;
   String get module => widget.module;
@@ -45,7 +52,41 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
   };
 
   @override
-  void dispose() { _search.dispose(); _barcode.dispose(); super.dispose(); }
+  void initState() {
+    super.initState();
+    // Keep the barcode box ready so a scanner can be used again and again
+    // without clicking the field every time.
+    _focusTimer = Timer.periodic(const Duration(milliseconds: 700), (_) {
+      if (!mounted || module != 'pos' || _barcodeFocus.hasFocus) return;
+      if (ModalRoute.of(context)?.isCurrent != true) return;
+      _barcodeFocus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _scanTimer?.cancel();
+    _focusTimer?.cancel();
+    _barcodeFocus.dispose();
+    _search.dispose();
+    _barcode.dispose();
+    super.dispose();
+  }
+
+  // Scanners type very fast. If the box got 4+ characters at scanner speed and
+  // no Enter key arrived, treat it as a finished scan.
+  void _onBarcodeChanged(String value) {
+    _scanTimer?.cancel();
+    if (value.isEmpty) { _typingStart = null; return; }
+    _typingStart ??= DateTime.now();
+    _scanTimer = Timer(const Duration(milliseconds: 160), () {
+      final start = _typingStart;
+      final text = _barcode.text.trim();
+      if (start == null || text.length < 4) return;
+      final typedMs = DateTime.now().difference(start).inMilliseconds - 160;
+      if (typedMs / text.length < 40) _scan(text);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -194,9 +235,9 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
   }
 
   Widget _pos() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    Card(child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [const Icon(Icons.qr_code_scanner), const SizedBox(width: 10), Expanded(child: TextField(controller: _barcode, autofocus: true, decoration: const InputDecoration(hintText: 'Scan barcode or enter product code', border: InputBorder.none), onSubmitted: _scan)) , IconButton(onPressed: _scanButton, icon: const Icon(Icons.search)),
+    Card(child: Padding(padding: const EdgeInsets.all(12), child: Row(children: [const Icon(Icons.qr_code_scanner), const SizedBox(width: 10), Expanded(child: TextField(controller: _barcode, focusNode: _barcodeFocus, autofocus: true, textInputAction: TextInputAction.done, decoration: const InputDecoration(hintText: 'Scan barcode or enter product code', border: InputBorder.none), onChanged: _onBarcodeChanged, onEditingComplete: () {}, onSubmitted: (v) { _scanTimer?.cancel(); _scan(v); _barcodeFocus.requestFocus(); })) , IconButton(onPressed: _scanButton, icon: const Icon(Icons.search)),
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) IconButton(onPressed: _scanWithCamera, icon: const Icon(Icons.camera_alt), tooltip: 'Scan with camera')]))),
-    const SizedBox(height: 10), const Text('USB/Bluetooth HID scanners type into this field and press Enter.'),
+    const SizedBox(height: 10), ListenableBuilder(listenable: _barcodeFocus, builder: (c, _) => Text(_barcodeFocus.hasFocus ? 'Scanner ready - just scan, items are added automatically.' : 'Scanner paused - click the barcode box (it re-activates by itself).', style: TextStyle(color: _barcodeFocus.hasFocus ? Colors.green : Colors.orange, fontSize: 12))),
     const SizedBox(height: 10), Expanded(child: _cart.isEmpty ? const Center(child: Text('Scan a product barcode to begin billing')) : ListView(children: [for(final p in _cart) ListTile(
       title: Text('${p['name']}'),
       subtitle: Text('Available: ${p['stock']} • ₹${p['price']} each'),
@@ -224,11 +265,14 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
       ])),
     ));
     if (scanned != null) await _scan(scanned);
+    if (mounted) _barcodeFocus.requestFocus();
   }
   Future<void> _scan(String value) async {
-    final code = value.trim(); if(code.isEmpty) return;
-    final rows = await _query('SELECT id,name,price,stock,gst_rate FROM products WHERE barcode=? OR code=? OR id IN (SELECT product_id FROM product_barcodes WHERE barcode=?) LIMIT 1',[drift.Variable(code),drift.Variable(code),drift.Variable(code)]);
+    final code = value.trim();
+    _typingStart = null;
     _barcode.clear();
+    if(code.isEmpty) return;
+    final rows = await _query('SELECT id,name,price,stock,gst_rate FROM products WHERE barcode=? OR code=? OR id IN (SELECT product_id FROM product_barcodes WHERE barcode=?) LIMIT 1',[drift.Variable(code),drift.Variable(code),drift.Variable(code)]);
     if(rows.isEmpty) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Barcode not found: $code'))); return; }
     final p=rows.first; final index=_cart.indexWhere((x)=>x['id']==p['id']);
     setState(() { if(index>=0){_cart[index]['qty']=(_cart[index]['qty'] as int)+1;} else {_cart.add({...p,'qty':1});} });
@@ -237,27 +281,31 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
     final paidController = TextEditingController(text: _cartTotalWithTax.toStringAsFixed(2));
     final customerName = TextEditingController();
     final customerMobile = TextEditingController();
+    final customerAddress = TextEditingController();
+    final customerGstin = TextEditingController();
     String paymentMethod = 'CASH';
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(
       builder: (ctx, setDialogState) => AlertDialog(
         title: const Text('Complete Sale'),
-        content: SizedBox(width: 360, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        content: SizedBox(width: 360, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(title: const Text('Invoice total'), trailing: Text('₹${_cartTotalWithTax.toStringAsFixed(2)}')),
           TextField(controller: customerName, decoration: const InputDecoration(labelText:'Customer name (optional)')),
           TextField(controller: customerMobile, keyboardType:TextInputType.phone, decoration: const InputDecoration(labelText:'Customer mobile (optional)')),
+          TextField(controller: customerAddress, decoration: const InputDecoration(labelText:'Customer address (optional)')),
+          TextField(controller: customerGstin, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText:'Customer GSTIN (optional)')),
           DropdownButtonFormField<String>(initialValue: paymentMethod, decoration: const InputDecoration(labelText: 'Payment method'), items: const [
             DropdownMenuItem(value:'CASH',child:Text('Cash')),
             DropdownMenuItem(value:'UPI',child:Text('UPI')),
             DropdownMenuItem(value:'CARD',child:Text('Card')),
             DropdownMenuItem(value:'BANK',child:Text('Bank Transfer')),
           ], onChanged: (v) => setDialogState(() => paymentMethod = v ?? 'CASH')),
-          TextField(controller: paidController, keyboardType: const TextInputType.numberWithOptions(decimal:true), decoration: const InputDecoration(labelText:'Amount received')),
+          TextField(controller: paidController, keyboardType: const TextInputType.numberWithOptions(decimal:true), autofocus: true, onSubmitted: (_) => Navigator.pop(ctx, true), decoration: const InputDecoration(labelText:'Amount received')),
           const SizedBox(height:8), const Text('Enter 0 for full credit sale or a smaller amount for partial payment.',style:TextStyle(fontSize:12)),
-        ])),
+        ]))),
         actions: [TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Save Invoice'))],
       ),
     ));
-    if (confirmed != true) { paidController.dispose(); customerName.dispose(); customerMobile.dispose(); return; }
+    if (confirmed != true) { paidController.dispose(); customerName.dispose(); customerMobile.dispose(); customerAddress.dispose(); customerGstin.dispose(); return; }
     setState(()=>_busy=true);
     try {
       final paid = double.tryParse(paidController.text) ?? 0;
@@ -273,9 +321,18 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
       int? customerId;
       if (customerName.text.trim().isNotEmpty || customerMobile.text.trim().isNotEmpty) {
         if (customerName.text.trim().isEmpty || customerMobile.text.trim().isEmpty) throw ArgumentError('Enter both customer name and mobile, or leave both blank.');
+        final gstin = customerGstin.text.trim().toUpperCase();
+        if (gstin.isNotEmpty && !RegExp(r'^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]$').hasMatch(gstin)) throw ArgumentError('Customer GSTIN must be a valid 15-character GSTIN.');
+        final address = customerAddress.text.trim();
         final found = await db.customSelect('SELECT id FROM customers WHERE mobile=? LIMIT 1', variables:[drift.Variable(customerMobile.text.trim())]).getSingleOrNull();
-        if (found != null) { customerId = found.data['id'] as int; }
-        else { await db.customStatement('INSERT INTO customers(name,mobile) VALUES(?,?)',[customerName.text.trim(),customerMobile.text.trim()]); customerId = (await db.customSelect('SELECT last_insert_rowid() AS id').getSingle()).data['id'] as int; }
+        if (found != null) {
+          customerId = found.data['id'] as int;
+          if (address.isNotEmpty) await db.customStatement('UPDATE customers SET address=? WHERE id=?',[address,customerId]);
+          if (gstin.isNotEmpty) await db.customStatement('UPDATE customers SET gstin=? WHERE id=?',[gstin,customerId]);
+        } else {
+          await db.customStatement('INSERT INTO customers(name,mobile,address,gstin) VALUES(?,?,?,?)',[customerName.text.trim(),customerMobile.text.trim(),address,gstin]);
+          customerId = (await db.customSelect('SELECT last_insert_rowid() AS id').getSingle()).data['id'] as int;
+        }
       }
       final result = await SalesRepository(db).createSale(
         lines: lines, customerId: customerId, payments: paid > 0 ? {paymentMethod: paid} : const {},
@@ -283,8 +340,15 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
       if (!mounted) return;
       setState(()=>_cart.clear());
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sale saved: ${result.invoiceNumber} • Total ₹${result.total.toStringAsFixed(2)} • Due ₹${result.balance.toStringAsFixed(2)}')));
+      // Bill is printed automatically right after saving.
+      try {
+        await InvoicePrintService(db).printInvoice(result.invoiceId);
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sale saved, but print failed: $e')));
+      }
+      if (mounted) _barcodeFocus.requestFocus();
     } catch(e) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Checkout failed: $e'))); }
-    finally { paidController.dispose(); customerName.dispose(); customerMobile.dispose(); if(mounted) setState(()=>_busy=false); }
+    finally { paidController.dispose(); customerName.dispose(); customerMobile.dispose(); customerAddress.dispose(); customerGstin.dispose(); if(mounted) setState(()=>_busy=false); }
   }
 
   Widget _salesHistory() => FutureBuilder<List<Map<String,Object?>>>(
@@ -350,7 +414,7 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
         const Divider(),ListTile(title:const Text('Subtotal'),trailing:Text('₹${invoice['subtotal']}')),
         ListTile(title:const Text('Tax'),trailing:Text('₹${invoice['tax']}')),
         ListTile(title:const Text('Grand Total'),trailing:Text('₹${invoice['total']}')),
-      ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Close')),FilledButton.icon(onPressed:() async { Navigator.pop(c); try { await InvoicePrintService(ref.read(appDatabaseProvider)).printInvoice(invoice['id'] as int, thermal80mm: true); } catch(e) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Print failed: $e'))); } },icon:const Icon(Icons.print),label:const Text('Print 80mm'))],
+      ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Close')),FilledButton.icon(onPressed:() async { Navigator.pop(c); try { await InvoicePrintService(ref.read(appDatabaseProvider)).printInvoice(invoice['id'] as int); } catch(e) { if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Print failed: $e'))); } },icon:const Icon(Icons.print),label:const Text('Print'))],
     ));
   }
 
@@ -626,12 +690,12 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
       if(s.connectionState!=ConnectionState.done)return const Center(child:CircularProgressIndicator());
       if(s.hasError)return Center(child:Text('Staff error: ${s.error}'));
       return Column(children:[
-        Align(alignment:Alignment.centerRight,child:FilledButton.icon(onPressed:_addStaff,icon:const Icon(Icons.person_add),label:const Text('Add Staff User'))),
+        Align(alignment:Alignment.centerRight,child:Wrap(spacing:10,runSpacing:8,children:[OutlinedButton.icon(onPressed:_changeOwnPassword,icon:const Icon(Icons.lock_reset),label:const Text('Change My Password')),FilledButton.icon(onPressed:_addStaff,icon:const Icon(Icons.person_add),label:const Text('Add Staff User'))])),
         Expanded(child:ListView(children:[for(final r in s.data!)ListTile(
           leading:Icon(Icons.badge,color:r['is_active']==1?Colors.green:Colors.grey),
           title:Text('${r['full_name']} (${r['username']})'),
           subtitle:Text('${r['role_name']} • Last login: ${r['last_login_at']??'Never'}'),
-          trailing:Switch(value:r['is_active']==1,onChanged:(v)=>_toggleStaff(r['id'] as int,v)),
+          trailing:Row(mainAxisSize:MainAxisSize.min,children:[IconButton(icon:const Icon(Icons.edit),tooltip:'Edit user / reset password',onPressed:()=>_editStaff(r)),Switch(value:r['is_active']==1,onChanged:(v)=>_toggleStaff(r['id'] as int,v))]),
         )])),
       ]);
     });
@@ -659,7 +723,68 @@ class _WorkspacePageState extends ConsumerState<WorkspacePage> {
     name.dispose();username.dispose();password.dispose();
   }
 
+  Future<void> _editStaff(Map<String,Object?> user) async {
+    final actor=ref.read(authControllerProvider).user;
+    if(actor==null||!actor.can(Perm.usersManage)){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('You do not have permission to edit users.')));return;}
+    final db=ref.read(appDatabaseProvider);
+    final roleRows=await _query('SELECT id,name FROM roles ORDER BY id');
+    final current=await db.customSelect('SELECT role_id FROM users WHERE id=?',variables:[drift.Variable<Object>(user['id'] as Object)]).getSingle();
+    int roleId=current.data['role_id'] as int;
+    final name=TextEditingController(text:'${user['full_name']}');
+    final password=TextEditingController();
+    final isSelf=actor.id==user['id'];
+    if(!mounted){name.dispose();password.dispose();return;}
+    final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(builder:(c,setDialog)=>AlertDialog(
+      title:Text('Edit ${user['username']}'),content:SizedBox(width:420,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+        TextField(controller:name,decoration:const InputDecoration(labelText:'Full name')),
+        const SizedBox(height:8),
+        DropdownButtonFormField<int>(initialValue:roleId,decoration:InputDecoration(labelText:'Role',helperText:isSelf?'You cannot change your own role.':null),items:[for(final r in roleRows)DropdownMenuItem(value:r['id'] as int,child:Text('${r['name']}'))],onChanged:isSelf?null:(v)=>setDialog(()=>roleId=v??roleId)),
+        const SizedBox(height:8),
+        TextField(controller:password,obscureText:true,decoration:const InputDecoration(labelText:'New password (leave blank to keep current)',helperText:'Minimum 6 characters')),
+      ]))),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Save'))],
+    )));
+    if(ok==true){try{
+      if(name.text.trim().isEmpty)throw ArgumentError('Full name is required.');
+      if(password.text.isNotEmpty&&password.text.length<6)throw ArgumentError('Password must be at least 6 characters.');
+      await db.customStatement('UPDATE users SET full_name=?,role_id=? WHERE id=?',[name.text.trim(),roleId,user['id']]);
+      if(password.text.isNotEmpty){
+        final hash=ref.read(passwordHasherProvider).hash(password.text);
+        await db.customStatement('UPDATE users SET password_hash=? WHERE id=?',[hash,user['id']]);
+      }
+      await ref.read(auditServiceProvider).log('user.updated',userId:actor.id,username:actor.username,entity:'users',entityId:'${user['id']}',details:password.text.isNotEmpty?'profile and password reset':'profile updated');
+      if(mounted){setState((){});ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(password.text.isNotEmpty?'User updated and password changed.':'User updated.')));}
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Update failed: $e')));}}
+    name.dispose();password.dispose();
+  }
+
+  Future<void> _changeOwnPassword() async {
+    final actor=ref.read(authControllerProvider).user;
+    if(actor==null)return;
+    final oldPw=TextEditingController();final newPw=TextEditingController();final confirm=TextEditingController();
+    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+      title:const Text('Change My Password'),content:SizedBox(width:380,child:Column(mainAxisSize:MainAxisSize.min,children:[
+        TextField(controller:oldPw,obscureText:true,decoration:const InputDecoration(labelText:'Current password')),
+        TextField(controller:newPw,obscureText:true,decoration:const InputDecoration(labelText:'New password (minimum 6 characters)')),
+        TextField(controller:confirm,obscureText:true,decoration:const InputDecoration(labelText:'Confirm new password')),
+      ])),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Change'))],
+    ));
+    if(ok==true){try{
+      final db=ref.read(appDatabaseProvider);
+      final hasher=ref.read(passwordHasherProvider);
+      final row=await db.customSelect('SELECT password_hash FROM users WHERE id=?',variables:[drift.Variable.withInt(actor.id)]).getSingle();
+      if(!hasher.verify(oldPw.text,row.data['password_hash'] as String))throw ArgumentError('Current password is wrong.');
+      if(newPw.text.length<6)throw ArgumentError('New password must be at least 6 characters.');
+      if(newPw.text!=confirm.text)throw ArgumentError('New passwords do not match.');
+      await db.customStatement('UPDATE users SET password_hash=? WHERE id=?',[hasher.hash(newPw.text),actor.id]);
+      await ref.read(auditServiceProvider).log('user.password_changed',userId:actor.id,username:actor.username,entity:'users',entityId:'${actor.id}');
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Password changed.')));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Password change failed: $e')));}}
+    oldPw.dispose();newPw.dispose();confirm.dispose();
+  }
+
   Future<void> _toggleStaff(int id,bool active) async {
+    final self=ref.read(authControllerProvider).user;
+    if(!active&&self!=null&&self.id==id){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('You cannot deactivate your own account.')));return;}
     try{await ref.read(appDatabaseProvider).customStatement('UPDATE users SET is_active=? WHERE id=?',[active?1:0,id]);if(mounted)setState((){});}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('$e')));}
   }
   Widget _backup()=>Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:560),child:Card(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[

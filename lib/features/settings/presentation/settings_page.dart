@@ -7,6 +7,7 @@ import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/panel.dart';
 import '../../auth/data/auth_providers.dart';
 import '../data/settings_providers.dart';
+import 'bill_branding_panel.dart';
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
@@ -81,7 +82,7 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
     _negativeStock = s.negativeStockAllowed;
     _fyStart = s.financialYearStartMonth == 1 ? 1 : 4;
     _payment = s.defaultPaymentMethod;
-    _template = s.invoiceTemplate;
+    _template = s.invoiceTemplate == 'challan' ? 'challan' : 'standard';
     _thermal = s.thermalPrinterWidth == 58 ? 58 : 80;
     _language = s.language;
     _theme = s.themeMode;
@@ -388,8 +389,8 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
                           label: Text(t('tpl_standard')),
                         ),
                         ButtonSegment(
-                          value: 'compact',
-                          label: Text(t('tpl_compact')),
+                          value: 'challan',
+                          label: Text(t('tpl_challan')),
                         ),
                       ],
                       selected: {_template},
@@ -400,6 +401,8 @@ class _SettingsFormState extends ConsumerState<_SettingsForm> {
                 ],
               ),
             ),
+            const SizedBox(height: 20),
+            const BillBrandingPanel(),
             const SizedBox(height: 20),
             Panel(
               title: t('preferences'),
