@@ -63,9 +63,18 @@ class SalesRepository {
         }
       }
       final latest = await db.customSelect('SELECT next_invoice_number, invoice_prefix FROM business_settings WHERE id=1').getSingleOrNull();
-      final number = (latest?.data['next_invoice_number'] as int?) ?? 1;
+      var number = (latest?.data['next_invoice_number'] as int?) ?? 1;
       final prefix = (latest?.data['invoice_prefix'] as String?) ?? 'INV';
-      final invoiceNo = '$prefix-${DateTime.now().year}-${number.toString().padLeft(5, '0')}';
+      // The stored counter can fall behind (settings saved with an old value,
+      // restored backup...). Skip any number that is already used.
+      var invoiceNo = '';
+      while (true) {
+        invoiceNo = '$prefix-${DateTime.now().year}-${number.toString().padLeft(5, '0')}';
+        final used = await db.customSelect('SELECT 1 AS x FROM invoices WHERE invoice_no = ? LIMIT 1',
+          variables: [Variable.withString(invoiceNo)]).getSingleOrNull();
+        if (used == null) break;
+        number++;
+      }
       await db.customStatement('UPDATE business_settings SET next_invoice_number = ? WHERE id=1', [number + 1]);
       final status = paid + 0.009 >= total ? 'PAID' : paid > 0 ? 'PARTIAL' : 'DUE';
       await db.customStatement('INSERT INTO invoices(invoice_no,customer_id,subtotal,discount,tax,total,payment_method,status) VALUES(?,?,?,?,?,?,?,?)',
